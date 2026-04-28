@@ -1,0 +1,35 @@
+ingestion:
+  chunk_size: 512
+  chunk_overlap: 64
+  supported_formats: [pdf, png, jpg, jpeg, csv]
+  ocr_enabled: true
+  extract_tables: true
+  extract_images: true
+
+embeddings:
+  model_name: "BAAI/bge-base-en-v1.5"   # Best free HuggingFace embedding model
+  device: "auto"
+  batch_size: 32
+  normalize: true
+
+vector_store:
+  type: "faiss"
+  index_type: "flat_l2"                  # flat_l2 | ivf | hnsw
+  persist_dir: "./data/vector_store"
+  top_k: 10                              # Candidates before reranking
+
+retrieval:
+  top_k_final: 5                         # After reranking
+  reranker_model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+  search_type: "hybrid"                  # dense | sparse | hybrid
+  score_threshold: 0.3
+
+generation:
+  model_name: "microsoft/Phi-3-mini-4k-instruct"
+  max_new_tokens: 512
+  temperature: 0.1                       # Low temp for factual Q&A
+  top_p: 0.9
+  use_4bit: true                         # Quantize for Kaggle
+
+evaluation:
+  metrics: [faithfulness, answer_relevancy, context_recall]

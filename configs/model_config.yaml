@@ -1,0 +1,17 @@
+embedding:
+  model: "BAAI/bge-base-en-v1.5"
+  dimension: 768
+  max_seq_length: 512
+
+reranker:
+  model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+  max_length: 512
+
+llm:
+  model: "microsoft/Phi-3-mini-4k-instruct"
+  context_window: 4096
+  system_prompt: |
+    You are a precise and helpful AI assistant.
+    Answer questions based ONLY on the provided context.
+    If the context does not contain enough information, say so clearly.
+    Always cite which part of the context your answer comes from.
