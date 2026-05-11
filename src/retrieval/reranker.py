@@ -9,6 +9,8 @@ import time
 import numpy as np
 from typing import List, Tuple
 from src.ingestion.pdf_loader import Document
+from src.embeddings.vector_store import FAISSVectorStore
+from src.embeddings.hf_embeddings import BGEEmbeddings
 from src.utils import get_logger
 
 logger = get_logger(__name__)
