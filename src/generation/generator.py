@@ -1,28 +1,25 @@
-"""
-LLM generator — loads Phi-3 Mini in 4-bit and generates answers
-from the retrieved context.
-"""
+# Fix generator.py — remove the .to() call after quantized model loading
+# generator_fix = 
+# RAG Generator — Phi-3 Mini with 4-bit quantization.
+
 import time
 import torch
 from typing import List, Tuple, Dict, Any
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from src.ingestion.pdf_loader import Document
 from src.generation.prompt_builder import build_phi3_prompt
-from src.utils import get_logger
 
-logger = get_logger(__name__)
+import logging
+logger = logging.getLogger(__name__)
 
 MODEL_NAME = "microsoft/Phi-3-mini-4k-instruct"
 
 
 class RAGGenerator:
-    """
-    Wraps Phi-3 Mini for RAG generation.
-    Low temperature (0.1) for factual, grounded answers.
-    """
+    def __init__(self, use_4bit: bool = True, token: str = None):
+        import os
+        token = token or os.environ.get("HF_TOKEN")
 
-    def __init__(self, use_4bit: bool = True):
-        logger.info(f"Loading LLM: {MODEL_NAME}")
         quant_config = None
         if use_4bit:
             quant_config = BitsAndBytesConfig(
@@ -33,40 +30,48 @@ class RAGGenerator:
             )
 
         self.tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_NAME, trust_remote_code=True
+            MODEL_NAME, trust_remote_code=True, token=token
         )
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
+        # Load model — device_map="auto" handles placement
+        # Never call .to() on a quantized model
         self.model = AutoModelForCausalLM.from_pretrained(
             MODEL_NAME,
             quantization_config=quant_config,
             device_map="auto",
             trust_remote_code=True,
+            token=token,
+            low_cpu_mem_usage=True,
         )
         self.model.eval()
-        logger.info("LLM ready for generation")
+        self._device = next(self.model.parameters()).device
+        logger.info(f"Generator ready on {self._device}")
 
     @torch.inference_mode()
     def generate(
         self,
         query: str,
         retrieved_docs: List[Tuple[Document, float]],
-        max_new_tokens: int = 512,
+        max_new_tokens: int = 300,
         temperature: float = 0.1,
     ) -> Dict[str, Any]:
-        """
-        Generate an answer given a query and retrieved context.
-        Returns dict with answer, sources, latency, token count.
-        """
         prompt = build_phi3_prompt(query, retrieved_docs)
-        inputs = self.tokenizer(prompt, return_tensors="pt",
-                                truncation=True, max_length=3800).to(self.model.device)
-        prompt_len = inputs["input_ids"].shape[1]
+        inputs = self.tokenizer(
+            prompt,
+            return_tensors="pt",
+            truncation=True,
+            max_length=3500,
+        )
+        input_ids  = inputs["input_ids"].to(self._device)
+        attn_mask  = inputs["attention_mask"].to(self._device)
+        prompt_len = input_ids.shape[1]
 
         t0 = time.perf_counter()
         outputs = self.model.generate(
-            **inputs,
+            input_ids=input_ids,
+            attention_mask=attn_mask,
             max_new_tokens=max_new_tokens,
             temperature=temperature,
             do_sample=temperature > 0,
@@ -77,15 +82,21 @@ class RAGGenerator:
         )
         latency_ms = (time.perf_counter() - t0) * 1000
 
-        answer_ids = outputs[0][prompt_len:]
-        answer     = self.tokenizer.decode(answer_ids, skip_special_tokens=True).strip()
-
+        answer = self.tokenizer.decode(
+            outputs[0][prompt_len:], skip_special_tokens=True
+        ).strip()
         sources = list({f"{doc.source} (p.{doc.page})" for doc, _ in retrieved_docs})
 
         return {
-            "answer":         answer,
-            "sources":        sources,
-            "num_sources":    len(retrieved_docs),
-            "tokens_generated": len(answer_ids),
-            "latency_ms":     round(latency_ms, 2),
+            "answer": answer,
+            "sources": sources,
+            "num_sources": len(retrieved_docs),
+            "tokens_generated": outputs.shape[1] - prompt_len,
+            "latency_ms": round(latency_ms, 2),
         }
+'''
+
+with open('src/generation/generator.py', 'w') as f:
+    f.write(generator_fix)
+
+print("✅ generator.py patched")
