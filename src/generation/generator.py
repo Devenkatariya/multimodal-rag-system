@@ -1,23 +1,22 @@
-# Fix generator.py — remove the .to() call after quantized model loading
-# generator_fix = 
-# RAG Generator — Phi-3 Mini with 4-bit quantization.
-
+"""
+RAG Generator — Phi-3 Mini with 4-bit quantization.
+"""
 import time
 import torch
+import os
 from typing import List, Tuple, Dict, Any
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from src.ingestion.pdf_loader import Document
 from src.generation.prompt_builder import build_phi3_prompt
+from src.utils import get_logger
 
-import logging
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 MODEL_NAME = "microsoft/Phi-3-mini-4k-instruct"
 
 
 class RAGGenerator:
     def __init__(self, use_4bit: bool = True, token: str = None):
-        import os
         token = token or os.environ.get("HF_TOKEN")
 
         quant_config = None
@@ -30,13 +29,13 @@ class RAGGenerator:
             )
 
         self.tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_NAME, trust_remote_code=True, token=token
+            MODEL_NAME,
+            trust_remote_code=True,
+            token=token,
         )
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
-        # Load model — device_map="auto" handles placement
-        # Never call .to() on a quantized model
         self.model = AutoModelForCausalLM.from_pretrained(
             MODEL_NAME,
             quantization_config=quant_config,
@@ -58,14 +57,16 @@ class RAGGenerator:
         temperature: float = 0.1,
     ) -> Dict[str, Any]:
         prompt = build_phi3_prompt(query, retrieved_docs)
+
         inputs = self.tokenizer(
             prompt,
             return_tensors="pt",
             truncation=True,
             max_length=3500,
         )
-        input_ids  = inputs["input_ids"].to(self._device)
-        attn_mask  = inputs["attention_mask"].to(self._device)
+
+        input_ids = inputs["input_ids"].to(self._device)
+        attn_mask = inputs["attention_mask"].to(self._device)
         prompt_len = input_ids.shape[1]
 
         t0 = time.perf_counter()
@@ -83,9 +84,14 @@ class RAGGenerator:
         latency_ms = (time.perf_counter() - t0) * 1000
 
         answer = self.tokenizer.decode(
-            outputs[0][prompt_len:], skip_special_tokens=True
+            outputs[0][prompt_len:],
+            skip_special_tokens=True,
         ).strip()
-        sources = list({f"{doc.source} (p.{doc.page})" for doc, _ in retrieved_docs})
+
+        sources = list({
+            f"{doc.source} (p.{doc.page})"
+            for doc, _ in retrieved_docs
+        })
 
         return {
             "answer": answer,
@@ -94,9 +100,3 @@ class RAGGenerator:
             "tokens_generated": outputs.shape[1] - prompt_len,
             "latency_ms": round(latency_ms, 2),
         }
-'''
-
-with open('src/generation/generator.py', 'w') as f:
-    f.write(generator_fix)
-
-print("✅ generator.py patched")
